@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Saz Akort</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#15120f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Saz Akort">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
 <style>
 :root{--bg:#15120f;--panel:#1f1b17;--line:#3a332c;--text:#f3ece2;--dim:#a39686;--accent:#e9a23b;--ok:#62d394}
 *{box-sizing:border-box}
@@ -300,6 +307,7 @@ function stop() {
 $('go').onclick = function () { running ? stop() : start(); };
 document.addEventListener('pointerdown', function () { if (ctx && ctx.state === 'suspended') ctx.resume(); });
 start(true);
+try { if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {}); } catch (e) {}
 </script>
 </body>
 </html>
