@@ -130,12 +130,12 @@ function detectPitch(buf, sr, fMin, fMax) {
   for (t = 1; t <= tauMax; t++) { run += d[t]; d[t] = run > 0 ? d[t] * t / run : 1; }
   var tau = -1;
   for (t = tauMin; t < tauMax; t++) {
-    if (d[t] < 0.12) { while (t + 1 < tauMax && d[t + 1] < d[t]) t++; tau = t; break; }
+    if (d[t] < 0.15) { while (t + 1 < tauMax && d[t + 1] < d[t]) t++; tau = t; break; }
   }
   if (tau < 0) {
     var m = 1, mi = -1;
     for (t = tauMin; t < tauMax; t++) if (d[t] < m) { m = d[t]; mi = t; }
-    if (mi < 0 || m > 0.3) return { freq: 0, rms: rms };
+    if (mi < 0 || m > 0.45) return { freq: 0, rms: rms };
     tau = mi;
   }
   var bt = tau;
@@ -145,10 +145,15 @@ function detectPitch(buf, sr, fMin, fMax) {
   }
   return { freq: sr / bt, rms: rms };
 }
+// halve the sample rate so the same work covers a window twice as long, which helps low strings
+function halve(src, dst) {
+  for (var i = 0, j = 0; j < dst.length; i += 2, j++) dst[j] = 0.5 * (src[i] + src[i + 1]);
+  return dst;
+}
 //</yin>
 
 var NAMES = ['Do','Do♯','Re','Mi♭','Mi','Fa','Fa♯','Sol','Sol♯','La','Si♭','Si'];
-var KOMA = 1200 / 53, GATE = 0.004, OKZONE = 4;
+var KOMA = 1200 / 53, OKZONE = 4;
 var SPEEDS = [{win: 15, k: 0.06}, {win: 9, k: 0.12}, {win: 5, k: 0.25}];
 var st = { speed: 0, on: [1,1,1,1,1,1,1,1,1,1,1,1], a4: 440, shift: 0 };
 try { var saved = JSON.parse(localStorage.getItem('sazakort') || 'null'); if (saved && saved.on && saved.on.length === 12) st = saved; } catch (e) {}
@@ -199,7 +204,7 @@ stepper('kUp', function () { st.shift = Math.min(8, st.shift + 1); });
 paint();
 
 // tuner state
-var ctx, analyser, stream, big, timer, running = false;
+var ctx, analyser, stream, big, half, timer, running = false, floor = 0;
 var hist = [], jump = [], silent = true, silentAt = 0, skip = 0, lastHeard = 0;
 var cur = null, goal = 0, shown = 0, lastFreq = 0;
 function reset() { hist = []; jump = []; cur = null; }
@@ -241,10 +246,14 @@ function render() {
 }
 function tick() {
   analyser.getFloatTimeDomainData(big);
-  var r = detectPitch(big.subarray(big.length - 4096), ctx.sampleRate, 50, 1500);
+  var r = detectPitch(halve(big, half), ctx.sampleRate / 2, 50, 1500);
+  if (r.freq > 450) { var hi = detectPitch(big.subarray(big.length - 4096), ctx.sampleRate, 300, 1500); if (hi.freq) r.freq = hi.freq; }
+  // the gate follows the room noise, so quiet and low strings still get through
+  floor = floor ? Math.min(floor * 1.002, r.rms) : r.rms;
+  var gate = Math.max(0.0005, Math.min(0.004, floor * 3));
   var now = performance.now();
-  $('level').firstChild.style.width = Math.min(100, Math.sqrt(r.rms) * 220) + '%';
-  if (r.rms < GATE || !r.freq) {
+  $('level').firstChild.style.width = Math.min(100, Math.sqrt(r.rms) * 320) + '%';
+  if (r.rms < gate || !r.freq) {
     if (!silent) { silent = true; silentAt = now; }
     if (cur && now - lastHeard > 4000) reset();
     render(); return;
@@ -285,8 +294,12 @@ async function start(auto) {
     ctx = new (window.AudioContext || window.webkitAudioContext)();
     ctx.resume();
     analyser = ctx.createAnalyser(); analyser.fftSize = 8192; analyser.smoothingTimeConstant = 0;
-    ctx.createMediaStreamSource(stream).connect(analyser);
-    big = new Float32Array(analyser.fftSize);
+    // keep only the band where string fundamentals and their first partials live
+    var hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 45; hp.Q.value = 0.7;
+    var lp1 = ctx.createBiquadFilter(); lp1.type = 'lowpass'; lp1.frequency.value = 1800; lp1.Q.value = 0.54;
+    var lp2 = ctx.createBiquadFilter(); lp2.type = 'lowpass'; lp2.frequency.value = 1800; lp2.Q.value = 1.31;
+    ctx.createMediaStreamSource(stream).connect(hp); hp.connect(lp1); lp1.connect(lp2); lp2.connect(analyser);
+    big = new Float32Array(analyser.fftSize); half = new Float32Array(analyser.fftSize / 2); floor = 0;
     timer = setInterval(tick, 50);
     running = true; silent = true; reset();
     $('go').textContent = 'Durdur'; $('go').classList.add('on'); $('status').textContent = 'Dinliyor';
