@@ -319,6 +319,13 @@ function stop() {
 }
 $('go').onclick = function () { running ? stop() : start(); };
 document.addEventListener('pointerdown', function () { if (ctx && ctx.state === 'suspended') ctx.resume(); });
+// never keep listening in the background: release the microphone when the page is hidden or closed
+var resume = false;
+document.addEventListener('visibilitychange', function () {
+  if (document.hidden) { if (running) { resume = true; stop(); } }
+  else if (resume) { resume = false; start(true); }
+});
+window.addEventListener('pagehide', function () { if (running) { resume = true; stop(); } });
 start(true);
 try { if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {}); } catch (e) {}
 </script>
